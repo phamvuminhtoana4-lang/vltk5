@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>VÕ LÂM TRUYỀN KỲ: BÁT THÔN PHÂN TRANH</title>
+    <style>
+        :root { --gold: #ffd700; --red: #ff3333; --blue: #00e5ff; --panel: rgba(10, 10, 10, 0.98); }
+        body { background: #000; color: #fff; font-family: 'Segoe UI', sans-serif; margin: 0; overflow: hidden; touch-action: none; user-select: none; }
+        
+        #game-view { width: 100vw; height: 100vh; position: relative; overflow: hidden; perspective: 1000px; }
+        #world { position: absolute; width: 20000px; height: 20000px; background: #0a0a0a; background-image: radial-gradient(#1a1a1a 1px, transparent 1px); background-size: 100px 100px; }
+
+        /* VÙNG ĐẤT & ĐƯỜNG ĐI */
+        .road { position: absolute; background: #1a1510; z-index: 1; box-shadow: inset 0 0 50px #000; }
+        .waypoint { position: absolute; width: 120px; height: 120px; background: radial-gradient(circle, var(--blue) 0%, transparent 70%); border-radius: 50%; z-index: 5; display: flex; align-items: center; justify-content: center; animation: pulse 2s infinite; font-weight: bold; font-size: 12px; }
+        @keyframes pulse { 0%, 100% { opacity: 0.5; transform: scale(1); } 50% { opacity: 1; transform: scale(1.1); } }
+
+        /* NHÂN VẬT & NGỰA */
+        .char { position: absolute; width: 50px; height: 70px; z-index: 100; transition: transform 0.1s; }
+        .part { position: absolute; background: #fff; border-radius: 2px; box-shadow: 0 0 5px rgba(255,255,255,0.5); }
+        .head { width: 26px; height: 26px; border: 2px solid #fff; border-radius: 50%; top: 0; left: 12px; background: #000; }
+        .body-line { width: 4px; height: 30px; top: 26px; left: 23px; }
+        .arm { width: 22px; height: 5px; top: 30px; left: 23px; transform-origin: left; }
+        .sword { position: absolute; right: -40px; top: -25px; width: 8px; height: 55px; border-radius: 4px; filter: drop-shadow(0 0 15px currentColor); }
+        .horse { position: absolute; bottom: -10px; left: -15px; width: 80px; height: 45px; background: #4e342e; border-radius: 20px 50px 10px 10px; z-index: -1; display: none; border: 2px solid #2d1d19; }
+
+        /* HIỆU ỨNG CHIÊU THỨC CỰC ĐẠI */
+        .vfx-mega { position: absolute; pointer-events: none; border-radius: 50%; animation: shockwave 0.7s ease-out forwards; z-index: 200; }
+        @keyframes shockwave {
+            0% { transform: translate(-50%, -50%) scale(0); opacity: 1; border: 5px solid #fff; }
+            100% { transform: translate(-50%, -50%) scale(8); opacity: 0; border: 20px solid currentColor; }
+        }
+
+        /* GIAO DIỆN (UI) */
+        .ui-fixed { position: fixed; z-index: 1000; pointer-events: none; }
+        .interactive { pointer-events: auto; }
+        
+        #hud-top { top: 20px; left: 20px; background: var(--panel); padding: 15px; border-left: 5px solid var(--gold); border-radius: 5px; width: 220px; }
+        .bar-bg { width: 100%; height: 8px; background: #333; margin: 5px 0; border-radius: 4px; overflow: hidden; }
+        .hp-fill { height: 100%; background: var(--red); width: 100%; transition: 0.3s; }
+        .exp-fill { height: 100%; background: var(--blue); width: 0%; transition: 0.3s; }
+
+        #action-btns { bottom: 40px; right: 40px; display: flex; flex-direction: column; gap: 15px; }
+        .btn { width: 85px; height: 85px; background: rgba(0,0,0,0.8); border: 3px solid #fff; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; color: #fff; }
+        .btn-skill { border-color: var(--gold); box-shadow: 0 0 15px rgba(255,215,0,0.3); }
+
+        /* MENU HÀNH TRANG */
+        #menu-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.9); display: none; z-index: 2000; align-items: center; justify-content: center; }
+        .menu-content { width: 90%; height: 80%; background: #111; border: 2px solid var(--gold); display: flex; flex-direction: column; }
+        .tab-row { display: flex; background: #222; }
+        .tab { flex: 1; padding: 15px; text-align: center; cursor: pointer; color: #888; font-weight: bold; }
+        .tab.active { color: var(--gold); border-bottom: 2px solid var(--gold); }
+        .grid-view { flex: 1; padding: 20px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 15px; }
+
+        .card { background: #1a1a1a; padding: 10px; border: 1px solid #333; text-align: center; border-radius: 8px; }
+        .card.eq { border-color: #0f0; background: #0a1a0a; }
+        
+        #notify { position: fixed; top: 100px; left: 50%; transform: translateX(-50%); background: var(--gold); color: #000; padding: 5px 20px; border-radius: 20px; font-weight: bold; opacity: 0; transition: 0.5s; }
+    </style>
+</head>
+<body>
+
+<div id="game-view">
+    <div id="world">
+        <div class="road" style="width:20000px; height:300px; top:9850px; left:0;"></div>
+        <div class="road" style="width:300px; height:20000px; left:9850px; top:0;"></div>
+        <div id="wp-layer"></div>
+        <div id="asset-layer"></div>
+        <div id="entity-layer">
+            <div id="player" class="char">
+                <div class="horse" id="horse-el"></div>
+                <div class="part head"></div><div class="part body-line"></div>
+                <div class="part arm arm-l"></div>
+                <div class="part arm arm-r"><div id="p-sword" class="sword"></div></div>
+                <div class="part leg" style="top:56px; left:23px; height:18px;"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="hud-top" class="ui-fixed">
+        <div style="display:flex; justify-content:space-between">
+            <b id="p-name">Cấp 1: Tập Sự</b>
+            <span style="color:var(--gold)">💰 <span id="coin-txt">0</span></span>
+        </div>
+        <div class="bar-bg"><div id="hp-bar" class="hp-fill"></div></div>
+        <div class="bar-bg" style="height:4px"><div id="exp-bar" class="exp-fill"></div></div>
+        <small>📍 <span id="loc-txt">Tân Thủ Thôn</span></small>
+    </div>
+
+    <div id="notify" class="ui-fixed">Lên Cấp! Sát thương tăng mạnh!</div>
+
+    <div id="action-btns" class="ui-fixed interactive">
+        <div class="btn" onclick="performAttack()">⚔️<small>ĐÁNH</small></div>
+        <div class="btn btn-skill" onclick="performMega()">💥<small>TUYỆT KỸ</small></div>
+        <div class="btn" style="border-color:var(--blue)" onclick="toggleHorse()">🐎<small>NGỰA</small></div>
+        <div class="btn" style="background:var(--gold); color:#000" onclick="toggleMenu()">🎒<small>HÀNH TRANG</small></div>
+    </div>
+
+    <div id="joy-base" class="ui-fixed interactive" style="bottom:50px; left:50px; width:150px; height:150px; background:rgba(255,255,255,0.05); border-radius:50%; border:2px solid #444;">
+        <div id="joy-knob" style="position:absolute; top:45px; left:45px; width:60px; height:60px; background:var(--gold); border-radius:50%;"></div>
+    </div>
+
+    <div id="menu-overlay">
+        <div class="menu-content">
+            <div class="tab-row">
+                <div class="tab active" onclick="switchTab('bag')">TÚI ĐỒ</div>
+                <div class="tab" onclick="switchTab('shop')">RÈN KIẾM</div>
+                <div class="tab" style="color:red" onclick="toggleMenu()">ĐÓNG</div>
+            </div>
+            <div id="bag-grid" class="grid-view"></div>
+            <div id="shop-grid" class="grid-view" style="display:none"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const SWORDS = [
+        { id: 0, n: "Gỗ Mục", d: 20, p: 0, c: "#8b4513", s: "Xoáy Gỗ" },
+        { id: 1, n: "Thanh Thép", d: 60, p: 500, c: "#cfd8dc", s: "Bạch Quang" },
+        { id: 2, n: "Xích Diệm", d: 200, p: 2500, c: "#ff5252", s: "Hỏa Long" },
+        { id: 3, n: "Hàn Băng", d: 600, p: 10000, c: "#40c4ff", s: "Băng Tế" },
+        { id: 4, n: "U Minh", d: 1800, p: 40000, c: "#e040fb", s: "Ma Chưởng" },
+        { id: 5, n: "Hoàng Kim", d: 5000, p: 150000, c: "#ffd700", s: "Vạn Kiếm" }
+    ];
+
+    const VILLAGES = [
+        { n: "Tân Thủ Thôn", x: 2000, y: 2000, c: "#4caf50" },
+        { n: "Lạc Diệp Thôn", x: 10000, y: 2000, c: "#ff9800" },
+        { n: "Hắc Thạch Trấn", x: 18000, y: 2000, c: "#607d8b" },
+        { n: "Băng Hà Cốc", x: 18000, y: 10000, c: "#00bcd4" },
+        { n: "U Minh Giới", x: 18000, y: 18000, c: "#9c27b0" },
+        { n: "Vô Định Bang", x: 10000, y: 18000, c: "#795548" },
+        { n: "Vô Đỉnh Phong", x: 2000, y: 18000, c: "#ffffff" },
+        { n: "Ma Giáo", x: 2000, y: 10000, c: "#f44336" }
+    ];
+
+    let P = {
+        x: 2000, y: 2000, hp: 1000, maxHp: 1000, lvl: 1, exp: 0, coins: 0,
+        inv: [0], eq: 0, horse: false, spd: 3.5
+    };
+
+    let mobs = [], joy = { active: false, dx: 0, dy: 0 };
+
+    function init() {
+        load();
+        VILLAGES.forEach(v => {
+            const wp = document.createElement('div');
+            wp.className = 'waypoint'; wp.style.left = v.x+'px'; wp.style.top = v.y+'px';
+            wp.innerHTML = `<span>${v.n}</span>`;
+            wp.onclick = () => teleport(v.x, v.y);
+            document.getElementById('wp-layer').appendChild(wp);
+        });
+
+        for(let i=0; i<400; i++) {
+            const x = Math.random()*19000+500, y = Math.random()*19000+500;
+            const el = document.createElement('div');
+            el.style.position = 'absolute'; el.style.left = x+'px'; el.style.top = y+'px';
+            el.style.fontSize = '40px'; el.innerText = Math.random()>0.5?'🌲':'🪨';
+            document.getElementById('asset-layer').appendChild(el);
+        }
+
+        setInterval(spawnMob, 2500);
+        setInterval(save, 10000);
+        updateEq();
+        loop();
+    }
+
+    function spawnMob() {
+        if(mobs.length > 30) return;
+        const id = Date.now();
+        const mx = P.x + (Math.random()-0.5)*1400, my = P.y + (Math.random()-0.5)*1400;
+        const el = document.createElement('div');
+        el.className = 'char'; el.innerHTML = `<div class="bar-bg" style="width:40px;top:-10px;position:absolute"><div class="hp-fill"></div></div><div class="part head" style="border-color:red"></div><div class="part body-line" style="background:red"></div>`;
+        document.getElementById('entity-layer').appendChild(el);
+        mobs.push({ id, x: mx, y: my, hp: 100 + (P.lvl*50), el });
+    }
+
+    function performAttack() {
+        const arm = document.querySelector('.arm-r');
+        arm.style.transform = "rotate(-120deg)";
+        setTimeout(() => arm.style.transform = "rotate(30deg)", 100);
+        
+        const dmg = SWORDS[P.eq].d * (1 + P.lvl*0.2);
+        mobs.forEach((m, i) => {
+            if(Math.hypot(P.x - m.x, P.y - m.y) < 130) {
+                m.hp -= dmg;
+                showDmg(m.x, m.y, Math.floor(dmg));
+                if(m.hp <= 0) {
+                    m.el.remove(); mobs.splice(i,1);
+                    gainExp(40); P.coins += 50;
+                } else {
+                    m.el.querySelector('.hp-fill').style.width = (m.hp/(100 + P.lvl*50)*100)+'%';
+                }
+            }
+        });
+    }
+
+    function performMega() {
+        const sw = SWORDS[P.eq];
+        const vfx = document.createElement('div');
+        vfx.className = 'vfx-mega'; vfx.style.left = P.x+'px'; vfx.style.top = P.y+'px';
+        vfx.style.color = sw.c; document.getElementById('entity-layer').appendChild(vfx);
+        setTimeout(() => vfx.remove(), 700);
+
+        // Shake screen
+        const gv = document.getElementById('game-view');
+        gv.animate([{transform:'translate(5px,5px)'},{transform:'translate(-5px,-5px)'}], 50);
+
+        const dmg = sw.d * 5;
+        mobs.forEach((m, i) => {
+            if(Math.hypot(P.x - m.x, P.y - m.y) < 450) {
+                m.hp -= dmg;
+                showDmg(m.x, m.y, Math.floor(dmg));
+                if(m.hp <= 0) { m.el.remove(); mobs.splice(i,1); gainExp(40); P.coins += 50; }
+            }
+        });
+        updateUI();
+    }
+
+    function gainExp(amt) {
+        P.exp += amt;
+        if(P.exp >= 100) {
+            P.exp = 0; P.lvl++; P.maxHp += 200; P.hp = P.maxHp;
+            const note = document.getElementById('notify');
+            note.style.opacity = 1; setTimeout(() => note.style.opacity = 0, 2000);
+        }
+        updateUI();
+    }
+
+    function toggleHorse() {
+        P.horse = !P.horse;
+        document.getElementById('horse-el').style.display = P.horse ? 'block' : 'none';
+    }
+
+    function teleport(x, y) {
+        P.x = x; P.y = y;
+        toggleMenu(true);
+    }
+
+    function updateUI() {
+        document.getElementById('coin-txt').innerText = P.coins;
+        document.getElementById('p-name').innerText = `Cấp ${P.lvl}: ${P.lvl < 5 ? 'Tập Sự' : 'Đại Hiệp'}`;
+        document.getElementById('hp-bar').style.width = (P.hp/P.maxHp*100)+'%';
+        document.getElementById('exp-bar').style.width = P.exp+'%';
+        const v = VILLAGES.find(v => Math.hypot(P.x-v.x, P.y-v.y) < 2000);
+        document.getElementById('loc-txt').innerText = v ? v.n : "Hoang Mạc";
+    }
+
+    function toggleMenu(forceClose = false) {
+        const m = document.getElementById('menu-overlay');
+        m.style.display = (m.style.display === 'flex' || forceClose) ? 'none' : 'flex';
+        if(m.style.display === 'flex') switchTab('bag');
+    }
+
+    function switchTab(t) {
+        document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+        document.getElementById('bag-grid').style.display = t==='bag'?'grid':'none';
+        document.getElementById('shop-grid').style.display = t==='shop'?'grid':'none';
+        if(t==='bag') renderBag(); else renderShop();
+    }
+
+    function renderBag() {
+        const g = document.getElementById('bag-grid'); g.innerHTML = '';
+        P.inv.forEach(id => {
+            const s = SWORDS[id];
+            g.innerHTML += `<div class="card ${P.eq===id?'eq':''}" onclick="equip(${id})">
+                <div style="font-size:30px; color:${s.c}">🗡️</div>
+                <b>${s.n}</b><br><small>${s.s}</small>
+            </div>`;
+        });
+    }
+
+    function renderShop() {
+        const g = document.getElementById('shop-grid'); g.innerHTML = '';
+        SWORDS.forEach(s => {
+            const has = P.inv.includes(s.id);
+            g.innerHTML += `<div class="card">
+                <div style="font-size:30px; color:${s.c}">🗡️</div>
+                <b>${s.n}</b><br>💰 ${s.p}
+                <button onclick="buy(${s.id})" ${has?'disabled':''} style="width:100%; margin-top:5px">${has?'ĐÃ CÓ':'MUA'}</button>
+            </div>`;
+        });
+    }
+
+    function buy(id) {
+        if(P.coins >= SWORDS[id].p) {
+            P.coins -= SWORDS[id].p; P.inv.push(id); renderShop(); updateUI();
+        }
+    }
+
+    function equip(id) { P.eq = id; updateEq(); toggleMenu(true); }
+
+    function updateEq() {
+        const s = SWORDS[P.eq];
+        document.getElementById('p-sword').style.color = s.c;
+        document.getElementById('p-sword').style.background = s.c;
+    }
+
+    function showDmg(x, y, d) {
+        const el = document.createElement('div'); el.style.position = 'absolute';
+        el.style.left = x+'px'; el.style.top = y+'px'; el.style.color = '#fff';
+        el.style.fontWeight = 'bold'; el.innerText = d; el.style.zIndex = 500;
+        el.animate([{transform:'translateY(0)'},{transform:'translateY(-50px)', opacity:0}], 600);
+        document.getElementById('entity-layer').appendChild(el);
+        setTimeout(() => el.remove(), 600);
+    }
+
+    function save() { localStorage.setItem('VoLamPro', JSON.stringify(P)); }
+    function load() { const d = localStorage.getItem('VoLamPro'); if(d) Object.assign(P, JSON.parse(d)); }
+
+    function loop() {
+        let s = P.horse ? P.spd * 2.5 : P.spd;
+        if(joy.active) {
+            P.x += joy.dx * s; P.y += joy.dy * s;
+            document.getElementById('player').style.transform = `scaleX(${joy.dx > 0 ? 1 : -1})`;
+        }
+        document.getElementById('player').style.left = P.x+'px';
+        document.getElementById('player').style.top = P.y+'px';
+        document.getElementById('world').style.transform = `translate(${window.innerWidth/2 - P.x}px, ${window.innerHeight/2 - P.y}px)`;
+
+        mobs.forEach(m => {
+            const a = Math.atan2(P.y - m.y, P.x - m.x);
+            m.x += Math.cos(a)*1.5; m.y += Math.sin(a)*1.5;
+            m.el.style.left = m.x+'px'; m.el.style.top = m.y+'px';
+            if(Math.hypot(P.x-m.x, P.y-m.y) < 50 && Math.random() < 0.02) {
+                P.hp -= 5; updateUI();
+                if(P.hp <= 0) { alert("Trọng thương! Quay về Tân Thủ Thôn"); P.x=2000; P.y=2000; P.hp=P.maxHp; }
+            }
+        });
+        requestAnimationFrame(loop);
+    }
+
+    const jb = document.getElementById('joy-base'), jk = document.getElementById('joy-knob');
+    jb.onpointerdown = e => { joy.active = true; handleJ(e); };
+    window.onpointermove = e => { if(joy.active) handleJ(e); };
+    window.onpointerup = () => { joy.active = false; jk.style.transform = 'translate(0,0)'; };
+    function handleJ(e) {
+        const r = jb.getBoundingClientRect(), x = e.clientX-(r.left+75), y = e.clientY-(r.top+75);
+        const d = Math.min(Math.hypot(x,y), 50), a = Math.atan2(y,x);
+        jk.style.transform = `translate(${Math.cos(a)*d}px, ${Math.sin(a)*d}px)`;
+        joy.dx = Math.cos(a); joy.dy = Math.sin(a);
+    }
+
+    init();
+</script>
+</body>
+  </html>
+  
